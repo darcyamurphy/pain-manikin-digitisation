@@ -147,11 +147,11 @@ def run():
     parser.add_argument('--regions', action='store_true',
                         help='Annotate files in ImgDir using the specified predefined body regions in SectionsDir')
     parser.add_argument('-u', '--hull', action='store_true',
-                        help='Show convex hull for images in CleanedDir')
+                        help='Generate pixel maps for files in MaskedDir')
     parser.add_argument('--preprodemo', action='store_true',
                         help='Demonstrate preprocessing for troubleshooting purposes. White lines will be blanked out.')
     parser.add_argument('-p', '--preprocessing', action='store_true',
-                        help='Preprocess files in IngsDir and save to CleanedDir.')
+                        help='Preprocess files in ImgsDir and save to CleanedDir.')
     parser.add_argument('--debug', action='store_true')
     parser.add_argument('-v', '--visualise', action='store_true',
                         help='Save visualisations of convex hulls.')

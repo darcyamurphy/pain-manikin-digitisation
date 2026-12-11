@@ -422,14 +422,6 @@ def get_convex_hull(image_path: str, low_threshold: int, high_threshold: int, ou
             cv2.drawContours(debug_img, contours, i, [0,0,0])
         debug_save(image_path, debug_dir, debug_img, 'drawn')
 
-    if len(contours) == 0:
-        return
-
-    if method == 'hierarchical':
-        hull_list = hierarchical_clustering(contours, clustering_threshold)
-    else:
-        hull_list = individual(contours)
-
     # output image (should be easily computer interpretable)
     blank_image = np.full((shape[0], shape[1], 3), 255, dtype=np.uint8)
 
@@ -443,6 +435,18 @@ def get_convex_hull(image_path: str, low_threshold: int, high_threshold: int, ou
         drawing = None
 
     data_io.try_make_dir(output_dir)
+
+    if len(contours) == 0:
+        debug_save(image_path, output_dir, blank_image)
+
+        if visualise:
+            debug_save(image_path, vis_dir, drawing, 'hulls')
+        return
+
+    if method == 'hierarchical':
+        hull_list = hierarchical_clustering(contours, clustering_threshold)
+    else:
+        hull_list = individual(contours)
 
     for i in range(len(hull_list)):
         color = (0,0,255)
