@@ -82,30 +82,21 @@ def get_sections_log(config: configparser.ConfigParser) -> str:
 def get_min_pixels_per_section(config: configparser.ConfigParser) -> int:
     return int(config['ADVANCED']['MinPixelsPerSection'])
 
-def get_jaccard_dirs(config: configparser.ConfigParser) -> tuple[str, str]:
-    return config['JACCARD']['DirA'], config['JACCARD']['DirB']
-
-def get_jaccard_log(config: configparser.ConfigParser) -> str:
-    return config['JACCARD']['LogFile']
-
-def get_extent_dir(config: configparser.ConfigParser) -> str:
-    return config['EXTENT']['Dir']
-
-def get_extent_template(config: configparser.ConfigParser) -> str:
-    return config['EXTENT']['Template']
-
-def get_extent_logfile(config: configparser.ConfigParser) -> str:
-    return config['EXTENT']['LogFile']
-
-def get_extent_compare_files(config: configparser.ConfigParser) -> tuple[str, str]:
-    return config['EXTENT']['CompareA'], config['EXTENT']['CompareB']
-
-def get_background_colours(config: configparser.ConfigParser) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
-    l_h, l_s, l_v = config['ADVANCED']['BackgroundColourLowerBound'].split(',')
-    u_h, u_s, u_v = config['ADVANCED']['BackgroundColourUpperBound'].split(',')
-    lower = int(l_h), int(l_s), int(l_v)
-    upper = int(u_h), int(u_s), int(u_v)
-    return lower, upper
+def get_background_colours(config: configparser.ConfigParser) ->\
+        tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+    """
+    Returns background colour lower bound, upper bound and replacement colour
+    The replacement colour is the colour to use when masking the input image
+    :param config:
+    :return:
+    """
+    l_r, l_g, l_b = config['ADVANCED']['BackgroundColourLowerBound'].split(',')
+    u_r, u_g, u_b = config['ADVANCED']['BackgroundColourUpperBound'].split(',')
+    r_r, r_g, r_b = config['ADVANCED']['BackgroundColourReplacement'].split(',')
+    lower = int(l_r), int(l_g), int(l_b)
+    upper = int(u_r), int(u_g), int(u_b)
+    replacement = int(r_r), int(r_g), int(r_b)
+    return lower, upper, replacement
 
 def get_erosion_value(config: configparser.ConfigParser) -> int:
     return int(config['ADVANCED']['ErosionSize'])
@@ -153,33 +144,19 @@ def run():
                         help='Use filenames from FilenameMap to rename source files while aligning.')
     parser.add_argument('-e', '--realign', default=None,
                         help='Realign specified image to template. Assumes image is mostly just manikin area.')
-    parser.add_argument('-s', '--sections', action='store_true',
-                        help='Compare images in ImgDir to sections in SectionsDir')
+    parser.add_argument('--regions', action='store_true',
+                        help='Annotate files in ImgDir using the specified predefined body regions in SectionsDir')
     parser.add_argument('-u', '--hull', action='store_true',
-                        help='Show convex hull for images in CleanedDir')
-    parser.add_argument('-j', '--jaccard', action='store_true',
-                        help='Calculate jaccard index between files in directory JaccardA and JaccardB. All files in'
-                             'directory A must have a file with matching name in directory B.')
-    parser.add_argument('--jaccard_metrics', action='store_true',
-                        help='Output stats on jaccard metrics in Jaccard LogFile')
-    parser.add_argument('-x', '--extent', action='store_true',
-                        help='Calculate pain extents of files in Extent')
-    parser.add_argument('--cextent', action='store_true',
-                        help='Compare pain extents of CompareA and CompareB in Extent')
+                        help='Generate pixel maps for files in MaskedDir')
     parser.add_argument('--preprodemo', action='store_true',
                         help='Demonstrate preprocessing for troubleshooting purposes. White lines will be blanked out.')
     parser.add_argument('-p', '--preprocessing', action='store_true',
-                        help='Preprocess files in IngsDir and save to CleanedDir.')
+                        help='Preprocess files in ImgsDir and save to CleanedDir.')
     parser.add_argument('--debug', action='store_true')
     parser.add_argument('-v', '--visualise', action='store_true',
                         help='Save visualisations of convex hulls.')
-    parser.add_argument('--heatmap',
-                        help='Create heatmap of files in PainRegionsDir and save to provided filename')
     parser.add_argument('--file_list',
                         help='Specify a file with a list of source files to override searching default input dir')
-    parser.add_argument('--heatmap_num_override',
-                        help='Override the actual number of images when weighting images for heatmap. Can be used'
-                             'to harmonise heatmaps when one has less images than the other.')
     parser.add_argument('--extension',
                         help= 'Override default extension for directory search')
     parser.add_argument('--config', help='Specify non-default config file', default='resources/config')
@@ -204,7 +181,7 @@ def run():
         cropped_template = get_cropped_template(config)
 
         left_upper, right_lower = get_coords(config)
-        hsv_lower, hsv_upper = get_background_colours(config)
+        rgb_lower, rgb_upper, rgb_replacement = get_background_colours(config)
 
         if args.rename:
             map_file = get_filename_map(config)
@@ -221,14 +198,15 @@ def run():
         main.standard_alignment(img_dir, temp_dir, data_dir,
                                 filenames_map, alignment_template, cropped_template,
                                 os.path.join(data_dir, alignment_log),
-                                left_upper, right_lower, hsv_lower, hsv_upper)
+                                left_upper, right_lower, rgb_lower, rgb_upper)
 
     if args.pixel_mask:
         print('Applying pixel mask')
         pixel_template = get_pixel_template(config)
         img_dir = get_img_dir(config, True)
         masked_dir = get_masked_dir(config)
-        main.pixel_mask(img_dir, masked_dir, pixel_template)
+        bg_lower, bg_upper, bg_replacement = get_background_colours(config)
+        main.pixel_mask(img_dir, masked_dir, pixel_template, bg_replacement)
 
     if args.realign is not None:
         print('Realigning')
@@ -240,14 +218,14 @@ def run():
 
     if args.preprodemo:
         print('Preprocessing demo')
-        lower, upper = get_background_colours(config)
+        lower, upper, replacement = get_background_colours(config)
         erosion = get_erosion_value(config)
         template_img = get_cropped_template(config)
         main.preprocessing_demo(template_img, lower, upper, erosion)
 
     if args.preprocessing:
         print('Preprocessing')
-        lower, upper = get_background_colours(config)
+        lower, upper, replacement = get_background_colours(config)
         erosion = get_erosion_value(config)
         template_img = get_cropped_template(config)
         img_dir = get_img_dir(config, True)
@@ -265,10 +243,10 @@ def run():
             except ValueError:
                 print(f'{args.beta} is not a valid beta value. Must be an int')
 
-        main.preprocess_dir(img_dir, output_dir, template_img, lower, upper, erosion, alpha, beta)
+        main.preprocess_dir(img_dir, output_dir, template_img, lower, upper, replacement, erosion, alpha, beta)
 
-    if args.sections:
-        print('Finding sections')
+    if args.regions:
+        print('Annotating predefined regions')
         masked_dir = get_masked_dir(config, True)
         sections_dir = get_sections_dir(config)
         output_file = get_sections_log(config)
@@ -276,7 +254,7 @@ def run():
         low, high = get_canny_thresholds(config)
         extension = get_extension(args.extension, '.png')
         images = get_files_from_dir_or_list(args.file_list, masked_dir, masked_dir, extension)
-        print(f'Finding sections for {len(images)} images')
+        print(f'Finding regions for {len(images)} images')
         main.find_marked_regions_in_images(images, sections_dir, output_file, min_pixels, low, high, args.debug,
                                            args.resume_index)
 
@@ -304,40 +282,6 @@ def run():
                                   args.visualise, vis_dir, pixel_mask)
         end = time.time()
         print(f'Time: {end-start}s')
-
-    if args.jaccard:
-        # todo add option to load file list from file rather than getting all files in dir
-        jaccard_a, jaccard_b = get_jaccard_dirs(config)
-        jaccard_log = get_jaccard_log(config)
-        main.run_jaccard(jaccard_a, jaccard_b, jaccard_log)
-
-    if args.jaccard_metrics:
-        main.analyse_jaccard(get_jaccard_log(config))
-
-    if args.extent:
-        extent_dir = get_extent_dir(config)
-        extension = get_extension(args.extension, '.png')
-        files = get_files_from_dir_or_list(args.file_list, extent_dir, extent_dir, extension)
-
-        extent_log = get_extent_logfile(config)
-        extent_template = get_extent_template(config)
-        main.run_pain_extents(files, extent_template, extent_log)
-
-    if args.cextent:
-        datafile_a, datafile_b = get_extent_compare_files(config)
-        main.compare_pain_extents(datafile_a, datafile_b)
-
-    if args.heatmap is not None:
-        if args.heatmap_num_override is not None:
-            heatmap_num = int(args.heatmap_num_override)
-        else:
-            heatmap_num = -1
-
-        input_dir = get_pain_regions_dir(config, True)
-        extension = get_extension(args.extension, '.png')
-        files = get_files_from_dir_or_list(args.file_list, input_dir, "", extension)
-
-        main.generate_heatmap(files, args.heatmap, heatmap_num)
 
 if __name__ == '__main__':
     run()
